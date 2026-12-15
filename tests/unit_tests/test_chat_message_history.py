@@ -2,13 +2,12 @@
 
 from datetime import timedelta
 from types import SimpleNamespace
-from typing import Any, Dict, Optional
+from typing import Iterable, Optional
 from unittest.mock import MagicMock
 
 import pytest
 from couchbase.cluster import Cluster
 from couchbase.exceptions import AmbiguousTimeoutException
-from couchbase.result import MultiMutationResult
 from langchain_core.messages import AIMessage, HumanMessage, message_to_dict
 
 from langchain_couchbase.chat_message_histories import CouchbaseChatMessageHistory
@@ -35,35 +34,25 @@ def _make_history(ttl: Optional[timedelta] = None) -> CouchbaseChatMessageHistor
     )
 
 
-def _multi_result(raw_result: Dict[str, Any]) -> MultiMutationResult:
-    """Build a MultiMutationResult the way the SDK does for insert_multi.
+def _multi_result(failed_keys: Iterable[str] = ()) -> SimpleNamespace:
+    """Stand in for the MultiMutationResult that insert_multi returns.
 
     The SDK default for multi operations is return_exceptions=True, so failed
-    keys are returned in the result instead of being raised.
+    keys are returned in the result instead of being raised. The history reads
+    only ``all_ok`` and ``exceptions``, so that is all this provides. It is not
+    built through MultiMutationResult itself: that constructor takes the SDK's
+    internal raw result, whose failure entries are core exceptions before
+    SDK 4.6 and Python exceptions from 4.6 on.
     """
-    return MultiMutationResult(
-        SimpleNamespace(raw_result=raw_result), return_exceptions=True
-    )
-
-
-def _failed_multi_result(keys: Any) -> MultiMutationResult:
-    raw: Dict[str, Any] = {"all_okay": False}
-    for key in keys:
-        raw[key] = AmbiguousTimeoutException("timed out")
-    return _multi_result(raw)
-
-
-def test_failed_multi_result_control() -> None:
-    result = _failed_multi_result(["k1"])
-    assert result.all_ok is False
-    assert isinstance(result.exceptions["k1"], AmbiguousTimeoutException)
+    exceptions = {key: AmbiguousTimeoutException("timed out") for key in failed_keys}
+    return SimpleNamespace(all_ok=not exceptions, exceptions=exceptions)
 
 
 @pytest.mark.parametrize("ttl", [None, timedelta(minutes=5)])
 def test_add_messages_raises_on_failed_write(ttl: Optional[timedelta]) -> None:
     history = _make_history(ttl=ttl)
     collection = history._collection
-    collection.insert_multi.side_effect = lambda batch, **kwargs: _failed_multi_result(
+    collection.insert_multi.side_effect = lambda batch, **kwargs: _multi_result(
         batch.keys()
     )
 
@@ -77,7 +66,7 @@ def test_add_messages_raises_on_failed_write(ttl: Optional[timedelta]) -> None:
 def test_add_messages_succeeds_when_all_ok() -> None:
     history = _make_history()
     history._collection.insert_multi.side_effect = lambda batch, **kwargs: (
-        _multi_result({"all_okay": True})
+        _multi_result()
     )
 
     history.add_messages([HumanMessage(content="hi")])
@@ -96,7 +85,7 @@ def test_add_messages_raises_when_sdk_raises() -> None:
 def test_add_messages_stops_after_failed_batch() -> None:
     history = _make_history()
     history._collection.insert_multi.side_effect = lambda batch, **kwargs: (
-        _failed_multi_result(batch.keys())
+        _multi_result(batch.keys())
     )
 
     with pytest.raises(ValueError):
