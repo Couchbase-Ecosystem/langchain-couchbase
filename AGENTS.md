@@ -109,7 +109,7 @@ To try the build and TestPyPI upload without releasing, dispatch `test-release`
 `pyproject.toml`, or the optional `version` input if given (set for the build
 only; nothing is committed), then checks that TestPyPI serves exactly the
 built files. TestPyPI never accepts a version twice, so a version already
-there fails that check: bump `pyproject.toml` or pass a new version (e.g.
+there fails the upload: bump `pyproject.toml` or pass a new version (e.g.
 `1.2.1.dev1`). It needs `_test_release.yml`
 registered as a trusted publisher on the TestPyPI project, alongside
 `_release.yml`. PR CI already builds the package and import-checks the wheel

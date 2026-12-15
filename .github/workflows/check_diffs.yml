@@ -55,6 +55,8 @@ jobs:
     # installs and imports on its own. Publishes nothing.
     name: "uv build"
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     timeout-minutes: 10
     env:
       UV_LOCKED: "1"

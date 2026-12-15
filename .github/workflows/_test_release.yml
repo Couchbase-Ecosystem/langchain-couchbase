@@ -27,6 +27,11 @@ on:
         default: ""
         description: "Optional: version to upload as instead of the one in pyproject.toml, e.g. 1.2.1.dev1. TestPyPI never accepts a version twice."
 
+# Read-only by default; the publish job adds the id-token it needs. This also
+# caps the token when the release workflow calls this one with write-all.
+permissions:
+  contents: read
+
 env:
   PYTHON_VERSION: "3.11"
   # Fail if uv.lock is out of date with pyproject.toml.
@@ -80,7 +85,9 @@ jobs:
         shell: bash
         env:
           VERSION: ${{ inputs.version }}
-        run: uv version "$VERSION" --frozen
+        # `--` so a value starting with "-" is rejected as a version rather
+        # than read as an option.
+        run: uv version --frozen -- "$VERSION"
 
       - name: Build project for distribution
         run: uv build
@@ -128,17 +135,19 @@ jobs:
           print-hash: true
           repository-url: https://test.pypi.org/legacy/
 
-          # We overwrite any existing distributions with the same name and version.
-          # This is *only for CI use* and is *extremely dangerous* otherwise!
+          # When called from the release workflow, tolerate a version that is
+          # already on TestPyPI. This is *only for CI use* and is *extremely
+          # dangerous* otherwise!
           # https://github.com/pypa/gh-action-pypi-publish#tolerating-release-package-file-duplicates
-          skip-existing: true
+          # Dispatched on its own, a rehearsal must really upload, so an
+          # existing version fails here instead of passing without an upload.
+          skip-existing: ${{ github.workflow != 'test-release' }}
           # Temp workaround since attestations are on by default as of gh-action-pypi-publish v1.11.0
           attestations: false
 
   verify:
     # Dispatched runs only: confirm TestPyPI now serves exactly the files we
-    # built. skip-existing above would otherwise let a re-used version pass
-    # without uploading anything.
+    # built.
     if: github.workflow == 'test-release'
     needs:
       - build
@@ -169,6 +178,6 @@ jobs:
           echo "Served by TestPyPI:"; cat served.sha256
           echo "Built:"; cat built.sha256
           if ! diff built.sha256 served.sha256; then
-            echo "::error::TestPyPI already had $VERSION with different files, so nothing was uploaded. Bump the version in pyproject.toml or pass a new version when dispatching."
+            echo "::error::TestPyPI does not serve the files built in this run."
             exit 1
           fi
