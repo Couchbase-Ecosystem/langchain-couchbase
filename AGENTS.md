@@ -6,11 +6,19 @@ gotchas for dependency, CI, release, and integration-validation work.
 
 ## Toolchain
 
-- Package manager is **Poetry** with a committed `poetry.lock`. Do not switch to
-  uv, pip-tools, or another tool.
-- `poetry.lock` is written by Poetry 2.x (`lock-version = "2.1"`). The CI
-  workflows pin the same Poetry version (`POETRY_VERSION` in
-  `.github/workflows/*.yml`); keep them in step when you upgrade Poetry locally.
+- Package manager is **uv** with a committed `uv.lock`; the build backend is
+  `hatchling`. Do not switch to Poetry, pip-tools, or another tool.
+- The uv version is pinned in one place: `[tool.uv] required-version` in
+  `pyproject.toml`. `astral-sh/setup-uv` reads it in CI, and a local uv outside
+  the range fails loudly. Raise it deliberately, in its own change.
+- `.python-version` (3.11, the floor) is what a plain local `uv sync` uses. CI
+  picks each job's Python through `setup-uv`'s `python-version` input.
+- Dev tooling lives in PEP 735 `[dependency-groups]` (`test`, `lint`, `typing`,
+  `codespell`, `docs`), never in published extras. A plain `uv sync` installs
+  `test`, `lint` and `typing` (`[tool.uv] default-groups`); CI jobs pass
+  `--no-default-groups --group ...` explicitly.
+- CI runs with `UV_LOCKED=1` (a stale `uv.lock` fails the job) and
+  `UV_NO_SYNC=1` (so `uv run` in the Makefile doesn't re-sync).
 - Supported Python: `>=3.11,<4.0`. CI runs lint/unit/compile jobs on 3.11, 3.12, 3.13, and 3.14.
 
 ## Dependency policy
@@ -19,20 +27,23 @@ gotchas for dependency, CI, release, and integration-validation work.
   so users can stay on any currently supported 4.x SDK. Do not narrow it during
   routine dependency updates. Change it only with an explicit compatibility
   rationale and integration-test evidence at the new lower bound.
-- Routine refresh: `poetry update --with dev,test,typing,lint,codespell` (stays
-  inside the declared ranges), then `poetry show --outdated --top-level` to find
-  caret-blocked bumps. Bump dev/test tooling ranges only when lint and tests stay
-  green.
+- Ranges are explicit PEP 440 (`>=X,<next major`); there is no caret syntax.
+- Routine refresh: `uv lock --upgrade` (stays inside the declared ranges), then
+  `uv tree --outdated --depth 1 --all-groups` to find range-blocked bumps.
+  Bump dev/test tooling ranges only when lint and tests stay green.
+- CI also runs the unit tests with every direct dependency at the **lowest**
+  version its range allows (`uv pip compile --resolution lowest-direct`, in
+  `_test.yml` and the release workflow), so lower bounds are actually tested.
 - `langchain-core` / `langchain-classic` minimums are user-facing; raise them
   only when the code needs a newer API.
 
 ## Validation
 
 ```bash
-poetry install --with dev,test_integration,typing,test,lint
+uv sync                   # test + lint + typing groups
 make lint                 # ruff check + ruff format --diff + mypy (package and tests)
 make test                 # unit tests, network disabled
-poetry run pytest -m compile tests/integration_tests   # import/compile check
+uv run pytest -m compile tests/integration_tests   # import/compile check
 make integration_tests    # needs a live Couchbase target, see below
 ```
 
@@ -87,11 +98,11 @@ treating a single failure as a regression.
 ## Releases
 
 Releases are **manual workflow dispatches**: `release` (`_release.yml`) is run
-from `main` by a maintainer. It builds the package, publishes to TestPyPI, runs
-pre-release checks (including integration tests), publishes to PyPI through
-trusted publishing, then creates the `langchain-couchbase==<version>` tag and
-GitHub release. The version comes from `pyproject.toml` (`poetry version
-patch|minor|major`).
+from `main` by a maintainer. It builds the package (`uv build`), publishes to
+TestPyPI, runs pre-release checks (including integration tests), publishes to
+PyPI through trusted publishing (`pypa/gh-action-pypi-publish`), then creates
+the `langchain-couchbase==<version>` tag and GitHub release. The version comes
+from `pyproject.toml` (`uv version --bump patch|minor|major`).
 
 Agents must **not** dispatch the release workflow, create tags or GitHub
 releases, publish to PyPI, or deploy docs without explicit maintainer approval.

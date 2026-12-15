@@ -1,6 +1,8 @@
 import sys
 import tomllib
 
+from packaging.requirements import Requirement
+
 if __name__ == "__main__":
     # Get the TOML file path from the command line argument
     toml_file = sys.argv[1]
@@ -10,26 +12,21 @@ if __name__ == "__main__":
         toml_data = tomllib.load(file)
 
     # see if we're releasing an rc
-    version = toml_data["tool"]["poetry"]["version"]
+    version = toml_data["project"]["version"]
     releasing_rc = "rc" in version or "dev" in version
 
-    # if not, iterate through dependencies and make sure none allow prereleases
+    # if not, make sure no dependency pins or allows a prerelease
     if not releasing_rc:
-        dependencies = toml_data["tool"]["poetry"]["dependencies"]
-        for lib in dependencies:
-            dep_version = dependencies[lib]
-            dep_version_string = (
-                dep_version["version"] if isinstance(dep_version, dict) else dep_version
+        for dep in toml_data["project"]["dependencies"]:
+            req = Requirement(dep)
+            if any(spec.version and "rc" in spec.version for spec in req.specifier):
+                raise ValueError(
+                    f"Dependency {req.name} has a prerelease version. "
+                    "Please remove this."
+                )
+
+        prerelease = toml_data.get("tool", {}).get("uv", {}).get("prerelease")
+        if prerelease and prerelease != "disallow":
+            raise ValueError(
+                f"[tool.uv] prerelease is set to {prerelease!r}. Please remove this."
             )
-
-            if "rc" in dep_version_string:
-                raise ValueError(
-                    f"Dependency {lib} has a prerelease version. Please remove this."
-                )
-
-            if isinstance(dep_version, dict) and dep_version.get(
-                "allow-prereleases", False
-            ):
-                raise ValueError(
-                    f"Dependency {lib} has allow-prereleases set to true. Please remove this."
-                )
