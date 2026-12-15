@@ -12,6 +12,20 @@ on:
         type: boolean
         default: false
         description: "Release from a non-master branch (danger!)"
+  # Run on its own, from any branch, to try the build and TestPyPI upload
+  # without a real release. Publishes only to TestPyPI.
+  workflow_dispatch:
+    inputs:
+      working-directory:
+        required: true
+        type: string
+        default: "."
+        description: "From which folder this pipeline executes"
+      version:
+        required: false
+        type: string
+        default: ""
+        description: "Optional: version to upload as instead of the one in pyproject.toml, e.g. 1.2.1.dev1. TestPyPI never accepts a version twice."
 
 env:
   PYTHON_VERSION: "3.11"
@@ -20,7 +34,10 @@ env:
 
 jobs:
   build:
-    if: github.ref == 'refs/heads/main' || inputs.dangerous-nonmaster-release
+    # Called from the release workflow: main only, unless overridden there.
+    # Dispatched on its own (github.workflow is then this workflow's name,
+    # not the caller's): any branch, since it can only reach TestPyPI.
+    if: github.ref == 'refs/heads/main' || inputs.dangerous-nonmaster-release || github.workflow == 'test-release'
     runs-on: ubuntu-latest
 
     outputs:
@@ -52,6 +69,18 @@ jobs:
         # check explicitly that it matches pyproject.toml before building.
         run: uv lock --check
         working-directory: ${{ inputs.working-directory }}
+
+      - name: Override the version
+        # Only when dispatched on its own with a version given; otherwise the
+        # version in pyproject.toml is used. uv rejects an invalid version.
+        # --frozen leaves uv.lock alone; the lock check above has already run
+        # against the committed version.
+        if: github.workflow == 'test-release' && inputs.version != ''
+        working-directory: ${{ inputs.working-directory }}
+        shell: bash
+        env:
+          VERSION: ${{ inputs.version }}
+        run: uv version "$VERSION" --frozen
 
       - name: Build project for distribution
         run: uv build
@@ -105,3 +134,41 @@ jobs:
           skip-existing: true
           # Temp workaround since attestations are on by default as of gh-action-pypi-publish v1.11.0
           attestations: false
+
+  verify:
+    # Dispatched runs only: confirm TestPyPI now serves exactly the files we
+    # built. skip-existing above would otherwise let a re-used version pass
+    # without uploading anything.
+    if: github.workflow == 'test-release'
+    needs:
+      - build
+      - publish
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: test-dist
+          path: dist/
+
+      - name: Compare TestPyPI files with the build
+        shell: bash
+        env:
+          PKG_NAME: ${{ needs.build.outputs.pkg-name }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          set -euo pipefail
+          url="https://test.pypi.org/pypi/$PKG_NAME/$VERSION/json"
+          # TestPyPI can take a little while to list a new upload.
+          for attempt in 1 2 3 4 5 6; do
+            if curl -fsS "$url" -o release.json; then break; fi
+            echo "Not listed yet (attempt $attempt); retrying in 10s"
+            sleep 10
+          done
+          jq -r '.urls[] | "\(.digests.sha256)  \(.filename)"' release.json | sort -k2 > served.sha256
+          (cd dist && sha256sum * | sort -k2) > built.sha256
+          echo "Served by TestPyPI:"; cat served.sha256
+          echo "Built:"; cat built.sha256
+          if ! diff built.sha256 served.sha256; then
+            echo "::error::TestPyPI already had $VERSION with different files, so nothing was uploaded. Bump the version in pyproject.toml or pass a new version when dispatching."
+            exit 1
+          fi

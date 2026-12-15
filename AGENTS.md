@@ -104,6 +104,17 @@ PyPI through trusted publishing (`pypa/gh-action-pypi-publish`), then creates
 the `langchain-couchbase==<version>` tag and GitHub release. The version comes
 from `pyproject.toml` (`uv version --bump patch|minor|major`).
 
-Agents must **not** dispatch the release workflow, create tags or GitHub
+To try the build and TestPyPI upload without releasing, dispatch `test-release`
+(`_test_release.yml`) from any branch. It uploads the version in
+`pyproject.toml`, or the optional `version` input if given (set for the build
+only; nothing is committed), then checks that TestPyPI serves exactly the
+built files. TestPyPI never accepts a version twice, so a version already
+there fails that check: bump `pyproject.toml` or pass a new version (e.g.
+`1.2.1.dev1`). It needs `_test_release.yml`
+registered as a trusted publisher on the TestPyPI project, alongside
+`_release.yml`. PR CI already builds the package and import-checks the wheel
+on every PR (`build` job in `check_diffs.yml`), without publishing.
+
+Agents must **not** dispatch the release or test-release workflows, create tags or GitHub
 releases, publish to PyPI, or deploy docs without explicit maintainer approval.
 Merging to `main` publishes nothing except the docs site.
