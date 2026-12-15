@@ -15,7 +15,11 @@ on:
         default: ""
 
 env:
-  POETRY_VERSION: "2.3.4"
+  # Fail if uv.lock is out of date with pyproject.toml.
+  UV_LOCKED: "1"
+  # Each job syncs the groups it needs explicitly; stop `uv run` (used by the
+  # Makefile) from re-syncing to the default groups.
+  UV_NO_SYNC: "1"
 
 # All runs share one Capella bucket, and the tests wipe collections and reuse
 # fixed index names and document keys, so only one run may hit it at a time.
@@ -43,17 +47,14 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
 
-      - name: Set up Python ${{ matrix.python-version }} + Poetry ${{ env.POETRY_VERSION }}
-        uses: "./.github/actions/poetry_setup"
+      - name: Set up uv + Python ${{ matrix.python-version }}
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           python-version: ${{ matrix.python-version }}
-          poetry-version: ${{ env.POETRY_VERSION }}
-          working-directory: .
-          cache-key: core
 
       - name: Install dependencies
         shell: bash
-        run: poetry install --with test,test_integration
+        run: uv sync --no-default-groups --group test
 
       - name: Run integration tests
         shell: bash

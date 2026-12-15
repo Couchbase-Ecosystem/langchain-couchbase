@@ -14,7 +14,6 @@ from unittest.mock import MagicMock
 import pytest
 from couchbase.cluster import Cluster
 from couchbase.exceptions import AmbiguousTimeoutException
-from couchbase.result import MultiMutationResult
 from langchain_classic.memory import ConversationBufferMemory
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
 from langchain_core.runnables import RunnableLambda
@@ -42,18 +41,21 @@ class FakeStore:
 
     def insert_multi(
         self, batch: Dict[str, Dict[str, Any]], **kwargs: Any
-    ) -> MultiMutationResult:
-        # Built the way the SDK builds it with the default
-        # return_exceptions=True: failures are returned, not raised.
-        raw: Dict[str, Any] = {"all_okay": not self.fail_writes}
+    ) -> SimpleNamespace:
+        # Stands in for the MultiMutationResult the SDK returns with the
+        # default return_exceptions=True: failures are returned, not raised.
+        # The history reads only all_ok and exceptions. (Not built through
+        # MultiMutationResult itself: its raw-result input differs between
+        # SDK versions before and from 4.6.)
+        exceptions: Dict[str, Exception] = {}
         if self.fail_writes:
             for key in batch:
-                raw[key] = AmbiguousTimeoutException("injected: insert timed out")
+                exceptions[key] = AmbiguousTimeoutException(
+                    "injected: insert timed out"
+                )
         else:
             self.docs.update(batch)
-        return MultiMutationResult(
-            SimpleNamespace(raw_result=raw), return_exceptions=True
-        )
+        return SimpleNamespace(all_ok=not exceptions, exceptions=exceptions)
 
     def query(self, statement: str, **params: Any) -> Any:
         if statement.lstrip().upper().startswith("SELECT"):

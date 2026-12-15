@@ -31,7 +31,7 @@ We welcome contributions of all kinds! Here are some areas where contributions a
 ### Prerequisites
 
 - Python 3.11 or higher
-- [Poetry](https://python-poetry.org/docs/#installation) 2.x for dependency management
+- [uv](https://docs.astral.sh/uv/getting-started/installation/) 0.13.x for dependency management (it can also install Python for you)
 - Git
 
 ### Initial Setup
@@ -46,16 +46,14 @@ cd langchain-couchbase
 2. **Install dependencies for development and testing:**
 
 ```bash
-poetry install --with dev,test_integration,typing,test
+uv sync
 ```
 
-This installs all development dependencies including pytest, linters, type checkers, and other tools defined in `pyproject.toml`.
+This creates `.venv` with Python 3.11 (from `.python-version`) and installs the package plus the `test`, `lint` and `typing` dependency groups from `pyproject.toml`, at the versions locked in `uv.lock`. Add `--group codespell` or `--group docs` for the spell checker or the Sphinx toolchain.
 
-3. **Activate the virtual environment:**
+3. **Run commands in the environment:**
 
-```bash
-eval $(poetry env activate)  # Poetry 2.x; or prefix commands with `poetry run`
-```
+Prefix commands with `uv run` (the `make` targets already do), or activate it with `source .venv/bin/activate`.
 
 ## Development Workflow
 
@@ -85,20 +83,20 @@ git push origin feature/your-feature-name
 
 ### Versioning
 
-We follow [Semantic Versioning](https://semver.org/) rules. When updating the version, use Poetry's built-in versioning command:
+We follow [Semantic Versioning](https://semver.org/) rules. When updating the version, use uv's built-in versioning command:
 
 ```bash
 # Bump patch version (0.0.x) - for bug fixes
-poetry version patch
+uv version --bump patch
 
 # Bump minor version (0.x.0) - for new features (backwards compatible)
-poetry version minor
+uv version --bump minor
 
 # Bump major version (x.0.0) - for breaking changes
-poetry version major
+uv version --bump major
 
 # Or set a specific version
-poetry version 1.2.3
+uv version 1.2.3
 ```
 
 **Version guidelines:**

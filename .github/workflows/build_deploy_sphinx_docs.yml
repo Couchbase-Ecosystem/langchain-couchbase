@@ -15,22 +15,20 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v7
 
-      - name: Set up Python
-        uses: actions/setup-python@v7
+      - name: Set up uv + Python
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          python-version: '3.11'
+          python-version: "3.11"
 
       - name: Install dependencies
-        run: |
-          python -m pip install --upgrade pip
-          pip install . # Install project dependencies from pyproject.toml
-          pip install sphinx sphinx-rtd-theme tomli # Install Sphinx and theme
+        # The package itself plus the locked Sphinx toolchain from the `docs` group.
+        run: uv sync --locked --no-default-groups --group docs
 
       - name: Ensure build directory exists
         run: mkdir -p docs/build
 
       - name: Build Sphinx documentation
-        run: make -C docs html
+        run: uv run --no-sync make -C docs html
 
       - name: Check docs directory contents
         run: ls -al docs # List contents of docs instead of docs/build

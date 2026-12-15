@@ -13,7 +13,11 @@ on:
         description: "Python version to use"
 
 env:
-  POETRY_VERSION: "2.3.4"
+  # Fail if uv.lock is out of date with pyproject.toml.
+  UV_LOCKED: "1"
+  # Each job syncs the groups it needs explicitly; stop `uv run` (used by the
+  # Makefile) from re-syncing to the default groups.
+  UV_NO_SYNC: "1"
 
 jobs:
   build:
@@ -26,43 +30,33 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Set up Python ${{ inputs.python-version }} + Poetry ${{ env.POETRY_VERSION }}
-        uses: "./.github/actions/poetry_setup"
-        id: setup-python
+      - name: Set up uv + Python ${{ inputs.python-version }}
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           python-version: ${{ inputs.python-version }}
-          poetry-version: ${{ env.POETRY_VERSION }}
           working-directory: ${{ inputs.working-directory }}
-          cache-key: core
+
       - name: Install dependencies
         shell: bash
-        run: poetry install --with test
+        run: uv sync --no-default-groups --group test
 
       - name: Run core tests
         shell: bash
         run: |
           make test
 
-      - name: Get minimum versions
-        working-directory: ${{ inputs.working-directory }}
-        id: min-version
+      - name: Run unit tests with minimum dependency versions
+        # Resolve every direct dependency to the lowest version its range
+        # allows, install that over the synced environment, and run the unit
+        # tests against it. The resolution goes to a temp file so uv.lock is
+        # untouched.
         shell: bash
         run: |
-          poetry run pip install packaging tomli requests
-          python_version="$(poetry run python --version | awk '{print $2}')"
-          min_versions="$(poetry run python $GITHUB_WORKSPACE/.github/scripts/get_min_versions.py pyproject.toml pull_request $python_version)"
-          echo "min-versions=$min_versions" >> "$GITHUB_OUTPUT"
-          echo "min-versions=$min_versions"
-
-      - name: Run unit tests with minimum dependency versions
-        if: ${{ steps.min-version.outputs.min-versions != '' }}
-        env:
-          MIN_VERSIONS: ${{ steps.min-version.outputs.min-versions }}
-        run: |
-          poetry run pip install uv
-          poetry run uv pip install $MIN_VERSIONS
+          uv pip compile pyproject.toml --group test --resolution lowest-direct \
+            --quiet -o "$RUNNER_TEMP/min-versions.txt"
+          grep -E '^(couchbase|langchain-core|langchain-classic|reo-census)==' "$RUNNER_TEMP/min-versions.txt"
+          uv pip install -r "$RUNNER_TEMP/min-versions.txt"
           make tests
-        working-directory: ${{ inputs.working-directory }}
 
       - name: Ensure the tests did not create any additional files
         shell: bash

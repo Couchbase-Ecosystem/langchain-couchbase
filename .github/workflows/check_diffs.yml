@@ -50,9 +50,56 @@ jobs:
       python-version: ${{ matrix.python-version }}
     secrets: inherit
 
+  build:
+    # Build the sdist and wheel the way the release does, and check the wheel
+    # installs and imports on its own. Publishes nothing.
+    name: "uv build"
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 10
+    env:
+      UV_LOCKED: "1"
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up uv + Python 3.11
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.11"
+
+      - name: Check uv.lock is up to date
+        run: uv lock --check
+
+      - name: Build sdist and wheel
+        # uv builds the wheel from the sdist, so a file missing from the
+        # sdist fails here too.
+        run: uv build
+
+      - name: Install the wheel into a clean environment and import it
+        shell: bash
+        run: |
+          uv venv "$RUNNER_TEMP/wheel-check"
+          uv pip install --python "$RUNNER_TEMP/wheel-check" dist/*.whl
+          # -I keeps the checkout off sys.path, so this imports the wheel.
+          "$RUNNER_TEMP/wheel-check/bin/python" -I -c '
+          import sys, langchain_couchbase as m
+          from langchain_couchbase import vectorstores
+          print("imported from", m.__file__)
+          sys.exit("site-packages" not in m.__file__)
+          '
+
+      - name: Ensure the build did not create any tracked or unignored files
+        shell: bash
+        run: |
+          set -eu
+          STATUS="$(git status --porcelain)"
+          echo "$STATUS"
+          [ -z "$STATUS" ]
+
   ci_success:
     name: "CI Success"
-    needs: [lint, test, compile-integration-tests]
+    needs: [lint, test, compile-integration-tests, build]
     if: |
       always()
     runs-on: ubuntu-latest
