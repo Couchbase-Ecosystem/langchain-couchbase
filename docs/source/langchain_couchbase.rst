@@ -24,8 +24,17 @@ Couchbase Query Vector Store
    For guidance on choosing the right index type, see `Choose the Right Vector Index <https://docs.couchbase.com/cloud/vector-index/use-vector-indexes.html>`_.
    
    This vector store is available in Couchbase Server versions 8.0 and above.
+   Sparse and hybrid retrieval (``RetrievalMode.SPARSE`` and ``RetrievalMode.HYBRID``) require Couchbase Server 8.5 and above.
 
 .. automodule:: langchain_couchbase.vectorstores.query_vector_store
+   :members:
+   :show-inheritance:
+   :undoc-members:
+
+Sparse Embeddings
+~~~~~~~~~~~~~~~~~
+
+.. automodule:: langchain_couchbase.sparse_embeddings
    :members:
    :show-inheritance:
    :undoc-members:

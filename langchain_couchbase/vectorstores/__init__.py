@@ -2,6 +2,7 @@ from langchain_couchbase.vectorstores.query_vector_store import (
     CouchbaseQueryVectorStore,
     DistanceStrategy,
     IndexType,
+    RetrievalMode,
 )
 from langchain_couchbase.vectorstores.search_vector_store import (
     CouchbaseSearchVectorStore,
@@ -12,4 +13,5 @@ __all__ = [
     "CouchbaseQueryVectorStore",
     "DistanceStrategy",
     "IndexType",
+    "RetrievalMode",
 ]
