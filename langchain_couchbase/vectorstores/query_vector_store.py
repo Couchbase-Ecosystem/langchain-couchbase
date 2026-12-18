@@ -55,6 +55,19 @@ class RetrievalMode(str, Enum):
     HYBRID = "hybrid"
 
 
+# Errors the server returns when it cannot train a vector index yet.
+_RETRIED_IN_BACKGROUND_ERRORS = (
+    "indexing.transient_error",
+    "will be retried in background",
+)
+_NO_QUALIFYING_VECTORS_ERROR = "qualifying/valid vectors"
+
+
+def _is_retried_in_background(error: str) -> bool:
+    """Whether an index creation error means the server will build it later."""
+    return any(marker in error for marker in _RETRIED_IN_BACKGROUND_ERRORS)
+
+
 def _escape_field(field: str) -> str:
     """Escape a field name for SQL++ queries.
 
@@ -807,6 +820,7 @@ class CouchbaseQueryVectorStore(BaseCouchbaseVectorStore):
         where_clause: Optional[str] = None,
         index_scan_nprobes: Optional[int] = None,
         index_trainlist: Optional[int] = None,
+        train_list_wait: bool = False,
     ) -> None:
         """Create a new index for the Query vector store.
 
@@ -829,6 +843,8 @@ class CouchbaseQueryVectorStore(BaseCouchbaseVectorStore):
                 Defaults to None.
             index_trainlist (Optional[int]): Number of training samples to use for the index.
                 Defaults to None.
+            train_list_wait (bool): Create the index even if the collection does not have enough documents to train it yet. The server keeps the index pending and builds it in the background once there are enough documents, and this method issues a warning instead of raising. Requires Couchbase Server 8.5 or later. 
+                Defaults to False.
         """  # noqa: E501
         if not isinstance(index_type, IndexType):
             raise ValueError(
@@ -869,6 +885,8 @@ class CouchbaseQueryVectorStore(BaseCouchbaseVectorStore):
             index_params["scan_nprobes"] = index_scan_nprobes
         if index_trainlist:
             index_params["train_list"] = index_trainlist
+        if train_list_wait:
+            index_params["train_list_wait"] = True
 
         self._create_vector_index(
             index_type=index_type,
@@ -890,6 +908,7 @@ class CouchbaseQueryVectorStore(BaseCouchbaseVectorStore):
         where_clause: Optional[str] = None,
         index_scan_nprobes: Optional[int] = None,
         index_trainlist: Optional[int] = None,
+        train_list_wait: bool = False,
     ) -> None:
         """Create a sparse vector index for SPARSE and HYBRID retrieval.
 
@@ -912,6 +931,9 @@ class CouchbaseQueryVectorStore(BaseCouchbaseVectorStore):
                 Defaults to None.
             index_trainlist (Optional[int]): Number of training samples to use for the index.
                 Defaults to None.
+            train_list_wait (bool): Create the index even if the collection does not have enough documents to train it yet. The server keeps the index pending and builds it in the background once there are enough documents, and this method issues a warning instead of raising.
+            Requires Couchbase Server 8.5 or later. 
+                Defaults to False.
         """  # noqa: E501
         if not isinstance(index_type, IndexType):
             raise ValueError(
@@ -933,6 +955,8 @@ class CouchbaseQueryVectorStore(BaseCouchbaseVectorStore):
             index_params["scan_nprobes"] = index_scan_nprobes
         if index_trainlist:
             index_params["train_list"] = index_trainlist
+        if train_list_wait:
+            index_params["train_list_wait"] = True
 
         self._create_vector_index(
             index_type=index_type,
@@ -996,6 +1020,24 @@ class CouchbaseQueryVectorStore(BaseCouchbaseVectorStore):
         try:
             self._scope.query(INDEX_CREATE_QUERY).execute()
         except Exception as e:
+            error = str(e)
+            if index_params.get("train_list_wait") and _is_retried_in_background(error):
+                warnings.warn(
+                    f"Index '{index_name}' will be built in the background once "
+                    "the collection has enough documents to train it. Until then "
+                    "its state in system:indexes is 'pending'.",
+                    stacklevel=3,
+                )
+                return
+            if _NO_QUALIFYING_VECTORS_ERROR in error:
+                raise ValueError(
+                    "Index creation failed: too few documents have a vector in "
+                    "the indexed field to train the index. train_list_wait does "
+                    "not help here, because it only waits while the collection "
+                    "is empty. The server may leave the index in the 'pending' "
+                    "state: drop it, add documents with vectors, and create it "
+                    f"again. Error: {e}"
+                )
             raise ValueError(f"Index creation failed with error: {e}")
 
     @classmethod

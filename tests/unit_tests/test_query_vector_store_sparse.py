@@ -62,9 +62,16 @@ class FakeCluster:
         self.scope.query.side_effect = self._query
         self.collection = self.scope.collection.return_value
         self.collection.upsert_multi.return_value.all_ok = True
+        self.create_index_error: Optional[str] = None
 
     def _query(self, statement: str) -> Any:
         self.queries.append(statement)
+        if (
+            self.create_index_error
+            and statement.startswith("CREATE")
+            and "PRIMARY" not in statement
+        ):
+            raise Exception(self.create_index_error)
         result = MagicMock()
         if "ds_version()" in statement:
             if self.server_version is None:
@@ -466,6 +473,68 @@ def test_create_sparse_composite_index_with_options() -> None:
         "WITH {'similarity': 'dot', 'description': 'IVF,SQ8', "
         "'scan_nprobes': 3, 'train_list': 1000}"
     ]
+
+
+TRANSIENT_TRAINING_ERROR = (
+    "GSI CreateIndex() - cause: Encountered transient error.  Index creation will "
+    'be retried in background. ... "key":"indexing.transient_error"'
+)
+NO_QUALIFYING_VECTORS_ERROR = (
+    "GSI CreateIndex() - cause: ErrTraining: Maximum number of retries exceeded: "
+    "Number of qualifying/valid vectors (0) is less than what is needed (1)"
+)
+
+
+def test_create_index_with_train_list_wait() -> None:
+    fake = FakeCluster()
+    _store(fake, RetrievalMode.HYBRID).create_index(
+        IndexType.HYPERSCALE,
+        "IVF,SQ8",
+        index_name="dense_index",
+        vector_dimension=2,
+        train_list_wait=True,
+    )
+    assert fake.search_queries()[0].endswith(
+        "WITH {'dimension': 2, 'similarity': 'cosine', 'description': 'IVF,SQ8', "
+        "'train_list_wait': True}"
+    )
+
+
+def test_create_sparse_index_with_train_list_wait() -> None:
+    fake = FakeCluster()
+    _store(fake, RetrievalMode.SPARSE).create_sparse_index(
+        IndexType.HYPERSCALE, train_list_wait=True
+    )
+    assert fake.search_queries()[0].endswith(
+        "WITH {'similarity': 'dot', 'description': 'IVF', 'train_list_wait': True}"
+    )
+
+
+def test_train_list_wait_warns_when_index_builds_in_background() -> None:
+    fake = FakeCluster()
+    store = _store(fake, RetrievalMode.SPARSE)
+    fake.create_index_error = TRANSIENT_TRAINING_ERROR
+    with pytest.warns(UserWarning, match="'my_index' will be built in the background"):
+        store.create_sparse_index(
+            IndexType.HYPERSCALE, index_name="my_index", train_list_wait=True
+        )
+
+
+def test_transient_error_without_train_list_wait_raises() -> None:
+    fake = FakeCluster()
+    store = _store(fake, RetrievalMode.SPARSE)
+    fake.create_index_error = TRANSIENT_TRAINING_ERROR
+    with pytest.raises(ValueError, match="Index creation failed with error"):
+        store.create_sparse_index(IndexType.HYPERSCALE)
+
+
+@pytest.mark.parametrize("train_list_wait", [True, False])
+def test_no_qualifying_vectors_error_explains_the_fix(train_list_wait: bool) -> None:
+    fake = FakeCluster()
+    store = _store(fake, RetrievalMode.SPARSE)
+    fake.create_index_error = NO_QUALIFYING_VECTORS_ERROR
+    with pytest.raises(ValueError, match="too few documents have a vector"):
+        store.create_sparse_index(IndexType.HYPERSCALE, train_list_wait=train_list_wait)
 
 
 def test_create_dense_index_is_unchanged() -> None:

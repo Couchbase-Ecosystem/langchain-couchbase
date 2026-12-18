@@ -4,7 +4,8 @@ These need Couchbase Server 8.5 or later and skip on older servers.
 """
 
 import time
-from typing import Any, Iterator, List
+import warnings
+from typing import Any, Dict, Iterator, List
 
 import pytest
 
@@ -34,7 +35,17 @@ from tests.utils import ConsistentFakeEmbeddings, KeywordSparseEmbeddings
 SPARSE_HYPERSCALE_INDEX = "langchain_test_sparse_hyperscale_index"
 SPARSE_COMPOSITE_INDEX = "langchain_test_sparse_composite_index"
 DENSE_HYPERSCALE_INDEX = "langchain_test_hybrid_dense_hyperscale_index"
-TEST_INDEXES = [SPARSE_HYPERSCALE_INDEX, SPARSE_COMPOSITE_INDEX, DENSE_HYPERSCALE_INDEX]
+UNTRAINABLE_INDEX = "langchain_test_untrainable_index"
+TEST_INDEXES = [
+    SPARSE_HYPERSCALE_INDEX,
+    SPARSE_COMPOSITE_INDEX,
+    DENSE_HYPERSCALE_INDEX,
+    UNTRAINABLE_INDEX,
+]
+
+# A collection that the train_list_wait test creates empty and drops afterwards.
+EMPTY_COLLECTION_NAME = "langchain_test_empty_vector_docs"
+INDEX_ONLINE_TIMEOUT = 120
 
 TEXTS = [
     "tomato is a vibrant red",
@@ -43,6 +54,32 @@ TEXTS = [
 ]
 METADATAS = [{"lang": "en"}, {"lang": "en"}, {"lang": "fr"}]
 IDS = ["tomato", "crimson", "coral"]
+
+
+def _keyspace(collection_name: str) -> str:
+    return f"`{BUCKET_NAME}`.`{SCOPE_NAME}`.`{collection_name}`"
+
+
+def _wait_until_online(
+    cluster: Any, collection_name: str, index_names: List[str]
+) -> None:
+    """Wait until every named index on the collection is online."""
+    deadline = time.time() + INDEX_ONLINE_TIMEOUT
+    states: Dict[str, str] = {}
+    while time.time() < deadline:
+        rows = cluster.query(
+            "SELECT RAW [name, state] FROM system:indexes "
+            "WHERE bucket_id = $bucket AND scope_id = $scope "
+            "AND keyspace_id = $collection",
+            bucket=BUCKET_NAME,
+            scope=SCOPE_NAME,
+            collection=collection_name,
+        ).rows()
+        states = {name: state for name, state in rows}
+        if all(states.get(name) == "online" for name in index_names):
+            return
+        time.sleep(2)
+    raise AssertionError(f"Indexes not online after {INDEX_ONLINE_TIMEOUT}s: {states}")
 
 
 def _drop_test_indexes(cluster: Any) -> None:
@@ -189,3 +226,60 @@ class TestCouchbaseQueryVectorStoreSparse:
         vector = ConsistentFakeEmbeddings().embed_query(TEXTS[1])
         results = store.similarity_search_by_vector(vector, k=1)
         assert len(results) == 1
+
+    def test_index_without_data_builds_in_background(self, cluster: Any) -> None:
+        keyspace = _keyspace(EMPTY_COLLECTION_NAME)
+        cluster.query(f"CREATE COLLECTION {keyspace} IF NOT EXISTS").execute()
+        try:
+            time.sleep(SLEEP_DURATION)
+            store = CouchbaseQueryVectorStore(
+                cluster=cluster,
+                bucket_name=BUCKET_NAME,
+                scope_name=SCOPE_NAME,
+                collection_name=EMPTY_COLLECTION_NAME,
+                embedding=ConsistentFakeEmbeddings(),
+                distance_metric=DistanceStrategy.EUCLIDEAN,
+                retrieval_mode=RetrievalMode.HYBRID,
+                sparse_embedding=KeywordSparseEmbeddings(),
+            )
+
+            with pytest.warns(UserWarning, match="built in the background"):
+                store.create_index(
+                    IndexType.HYPERSCALE,
+                    index_description="IVF,SQ8",
+                    index_name=DENSE_HYPERSCALE_INDEX,
+                    train_list_wait=True,
+                )
+            with pytest.warns(UserWarning, match="built in the background"):
+                store.create_sparse_index(
+                    IndexType.HYPERSCALE,
+                    index_name=SPARSE_HYPERSCALE_INDEX,
+                    train_list_wait=True,
+                )
+
+            store.add_texts(TEXTS, metadatas=METADATAS, ids=IDS)
+            _wait_until_online(
+                cluster,
+                EMPTY_COLLECTION_NAME,
+                [DENSE_HYPERSCALE_INDEX, SPARSE_HYPERSCALE_INDEX],
+            )
+
+            results = store.similarity_search("tomato", k=3)
+            assert results[0].id == "tomato"
+        finally:
+            cluster.query(f"DROP COLLECTION {keyspace} IF EXISTS").execute()
+
+    def test_index_on_documents_without_vectors_fails(self, cluster: Any) -> None:
+        # The documents have sparse vectors only, so a dense index has nothing to
+        # train on. The collection is not empty, so train_list_wait cannot help.
+        self._seed(self._store(cluster, RetrievalMode.SPARSE))
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")  # unused sparse_embedding in DENSE mode
+            dense_store = self._store(cluster, RetrievalMode.DENSE)
+            with pytest.raises(ValueError, match="too few documents have a vector"):
+                dense_store.create_index(
+                    IndexType.HYPERSCALE,
+                    index_description="IVF,SQ8",
+                    index_name=UNTRAINABLE_INDEX,
+                    train_list_wait=True,
+                )

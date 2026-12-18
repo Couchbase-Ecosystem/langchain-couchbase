@@ -139,6 +139,10 @@ The store writes only the vectors that its retrieval mode needs, so switching an
 Scores from ``similarity_search_with_score`` are distances (lower is more similar) in DENSE and SPARSE modes, and reciprocal rank fusion scores (higher is more relevant) in HYBRID mode.
 ``similarity_search_by_vector`` always runs a dense search.
 
+To create the indexes before any documents exist, pass ``train_list_wait=True`` to ``create_index`` or ``create_sparse_index`` (Couchbase Server 8.5 and above).
+The server keeps the index pending and builds it in the background once the collection has enough documents to train it; the method issues a warning instead of raising.
+This only works on an empty collection: if the collection already has documents but too few of them have vectors in the indexed field, index creation still fails.
+
 
 Couchbase Search Vector Store
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
