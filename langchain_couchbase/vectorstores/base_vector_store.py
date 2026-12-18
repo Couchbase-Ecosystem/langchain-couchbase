@@ -6,6 +6,7 @@ import uuid
 from typing import (
     TYPE_CHECKING,
     Any,
+    Dict,
     List,
     Optional,
     cast,
@@ -40,7 +41,7 @@ class BaseCouchbaseVectorStore(VectorStore):
         bucket_name: str,
         scope_name: str,
         collection_name: str,
-        embedding: Embeddings,
+        embedding: Optional[Embeddings],
         *,
         text_key: Optional[str] = _default_text_key,
         embedding_key: Optional[str] = _default_embedding_key,
@@ -54,8 +55,8 @@ class BaseCouchbaseVectorStore(VectorStore):
             bucket_name (str): name of bucket to store documents in.
             scope_name (str): name of scope in the bucket to store documents in.
             collection_name (str): name of collection in the scope to store documents in
-            embedding (Embeddings): embedding function to use.
-            index_name (str): name of the Search index to use.
+            embedding (Optional[Embeddings]): embedding function to use. Subclasses
+                decide whether it is required.
             text_key (optional[str]): key in document to use as text.
                 Set to text by default.
             embedding_key (optional[str]): key in document to use for the embeddings.
@@ -64,9 +65,6 @@ class BaseCouchbaseVectorStore(VectorStore):
                 Set to True by default.
         """
         self._cluster = cluster
-
-        if not embedding:
-            raise ValueError("Embeddings instance must be provided.")
 
         if not bucket_name:
             raise ValueError("bucket_name must be provided.")
@@ -137,16 +135,16 @@ class BaseCouchbaseVectorStore(VectorStore):
             batch_texts = texts[i : i + batch_size]
             batch_metadatas = metadatas[i : i + batch_size]
             batch_ids = ids[i : i + batch_size]
-            batch_embedded_texts = self._embedding_function.embed_documents(batch_texts)
+            batch_vectors = self._embed_for_storage(batch_texts)
 
             batch_docs = {
                 id: {
                     self._text_key: text,
                     self._metadata_key: metadata,
-                    self._embedding_key: vector,
+                    **{field: vectors[j] for field, vectors in batch_vectors.items()},
                 }
-                for id, text, metadata, vector in zip(
-                    batch_ids, batch_texts, batch_metadatas, batch_embedded_texts
+                for j, (id, text, metadata) in enumerate(
+                    zip(batch_ids, batch_texts, batch_metadatas)
                 )
             }
 
@@ -196,7 +194,26 @@ class BaseCouchbaseVectorStore(VectorStore):
 
         return deletion_status
 
+    def _embed_for_storage(self, texts: List[str]) -> Dict[str, List[Any]]:
+        """Embed a batch of texts for storage.
+
+        Returns a mapping from document field name to one vector per text. The
+        base implementation stores the dense embeddings in the embedding key;
+        subclasses override it to store other vectors.
+        """
+        embeddings = self._require_embeddings("adding texts")
+        return {self._embedding_key: embeddings.embed_documents(texts)}
+
+    def _require_embeddings(self, context: str) -> Embeddings:
+        """Return the dense embeddings, or raise if none were configured."""
+        if self._embedding_function is None:
+            raise ValueError(
+                f"A dense 'embedding' is required for {context}, but none was "
+                "provided to the vector store."
+            )
+        return self._embedding_function
+
     @property
-    def embeddings(self) -> Embeddings:
-        """Return the query embedding object."""
+    def embeddings(self) -> Optional[Embeddings]:
+        """Return the query embedding object, if one was provided."""
         return self._embedding_function

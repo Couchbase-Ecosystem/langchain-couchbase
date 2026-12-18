@@ -92,6 +92,10 @@ treating a single failure as a regression.
   cluster but not the group, so don't dispatch a release while an integration
   run is in progress. GitHub disables the nightly schedule after 60 days
   without commits; re-enable it in the Actions tab when that happens.
+  The sparse and hybrid tests (`test_query_vector_store_sparse.py`) need
+  Server 8.5 and skip on older clusters. The team's Capella cluster is not on
+  8.5 yet, so they always skip in CI until it is upgraded: run them against a
+  local 8.5 build when changing sparse or hybrid code.
 - `Build and Deploy Sphinx Docs`: builds on PRs, and deploys to GitHub Pages on
   push to `main`.
 

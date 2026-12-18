@@ -1,6 +1,7 @@
 """Utilities for testing purposes."""
 
 import hashlib
+import zlib
 from datetime import datetime
 from typing import Any, Dict, List, Mapping, Optional, cast
 
@@ -9,6 +10,8 @@ from couchbase.options import GetOptions
 from langchain_core.callbacks import CallbackManagerForLLMRun
 from langchain_core.embeddings import Embeddings
 from langchain_core.language_models.llms import LLM
+
+from langchain_couchbase.sparse_embeddings import SparseEmbeddings, SparseVector
 
 
 class FakeEmbeddings(Embeddings):
@@ -57,6 +60,22 @@ class ConsistentFakeEmbeddings(FakeEmbeddings):
         """Return consistent embeddings for the text, if seen before, or a constant
         one if the text is unknown."""
         return self.embed_documents([text])[0]
+
+
+class KeywordSparseEmbeddings(SparseEmbeddings):
+    """Fake sparse embeddings: one dimension per lowercase word, weight 1.0."""
+
+    def _embed(self, text: str) -> SparseVector:
+        indices = sorted(
+            {zlib.crc32(word.encode()) % 30000 for word in text.lower().split()}
+        )
+        return SparseVector(indices=indices, values=[1.0] * len(indices))
+
+    def embed_documents(self, texts: List[str]) -> List[SparseVector]:
+        return [self._embed(text) for text in texts]
+
+    def embed_query(self, text: str) -> SparseVector:
+        return self._embed(text)
 
 
 class FakeLLM(LLM):
