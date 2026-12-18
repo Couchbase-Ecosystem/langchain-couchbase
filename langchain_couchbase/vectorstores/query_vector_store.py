@@ -349,6 +349,9 @@ class CouchbaseQueryVectorStore(BaseCouchbaseVectorStore):
         self._check_mode_requirements(
             retrieval_mode, embedding, distance_metric, sparse_embedding
         )
+        self._check_field_names(
+            retrieval_mode, text_key, embedding_key, sparse_embedding_key
+        )
 
         super().__init__(
             cluster=cluster,
@@ -422,6 +425,35 @@ class CouchbaseQueryVectorStore(BaseCouchbaseVectorStore):
                 "'distance_metric' cannot be None when retrieval mode is "
                 f"'{retrieval_mode.value}'"
             )
+
+    @classmethod
+    def _check_field_names(
+        cls,
+        retrieval_mode: RetrievalMode,
+        text_key: Optional[str],
+        embedding_key: Optional[str],
+        sparse_embedding_key: str,
+    ) -> None:
+        """Check that the document fields the store writes all have distinct names.
+
+        A vector field that shares its name with another field would overwrite it
+        when documents are added.
+        """
+        fields = [("text_key", text_key), ("metadata", cls._metadata_key)]
+        if retrieval_mode != RetrievalMode.SPARSE:
+            fields.append(("embedding_key", embedding_key))
+        if retrieval_mode != RetrievalMode.DENSE:
+            fields.append(("sparse_embedding_key", sparse_embedding_key))
+
+        seen: Dict[Optional[str], str] = {}
+        for argument, field in fields:
+            if field in seen:
+                raise ValueError(
+                    f"'{argument}' and '{seen[field]}' both use the document field "
+                    f"'{field}'. Each field the vector store writes needs its own "
+                    "name."
+                )
+            seen[field] = argument
 
     def _check_server_supports_sparse_vectors(self) -> None:
         """Raise if the server is older than the first version with sparse vectors.
@@ -693,8 +725,14 @@ class CouchbaseQueryVectorStore(BaseCouchbaseVectorStore):
     # *_distance_sql() expression; HYBRID fuses both with _hybrid_search().
 
     def _fields_to_return(self, fields: Optional[List[str]]) -> List[str]:
-        """Return the document fields to fetch, always including the text field."""
-        result_fields = list(fields) if fields else [self._text_key, self._metadata_key]
+        """Return the document fields to fetch, always including the text field.
+
+        Defaults to the text and metadata fields when ``fields`` is None. An empty
+        list fetches only the text field.
+        """
+        result_fields = (
+            [self._text_key, self._metadata_key] if fields is None else list(fields)
+        )
         if self._text_key not in result_fields:
             result_fields.append(self._text_key)
         return result_fields

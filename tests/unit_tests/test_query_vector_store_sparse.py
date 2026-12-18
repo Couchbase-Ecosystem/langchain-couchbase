@@ -436,6 +436,59 @@ def test_sparse_mode_does_not_need_distance_metric() -> None:
     assert store.retrieval_mode == RetrievalMode.SPARSE
 
 
+@pytest.mark.parametrize(
+    "mode, keys, message",
+    [
+        (
+            RetrievalMode.HYBRID,
+            {"embedding_key": "vec", "sparse_embedding_key": "vec"},
+            "'sparse_embedding_key' and 'embedding_key' both use",
+        ),
+        (
+            RetrievalMode.SPARSE,
+            {"sparse_embedding_key": "text"},
+            "'sparse_embedding_key' and 'text_key' both use",
+        ),
+        (
+            RetrievalMode.HYBRID,
+            {"sparse_embedding_key": "metadata"},
+            "'sparse_embedding_key' and 'metadata' both use",
+        ),
+        (
+            RetrievalMode.DENSE,
+            {"embedding_key": "text"},
+            "'embedding_key' and 'text_key' both use",
+        ),
+    ],
+)
+def test_colliding_field_names_are_rejected(
+    mode: RetrievalMode, keys: Dict[str, Any], message: str
+) -> None:
+    fake = FakeCluster()
+    with pytest.raises(ValueError, match=message):
+        _store(fake, mode, **keys)
+    assert fake.queries == []
+
+
+def test_unused_vector_field_may_share_a_name() -> None:
+    # SPARSE mode never writes the dense embedding field, so its name is free.
+    store = _store(
+        FakeCluster(),
+        RetrievalMode.SPARSE,
+        embedding_key="vec",
+        sparse_embedding_key="vec",
+    )
+    assert store.retrieval_mode == RetrievalMode.SPARSE
+
+
+def test_empty_fields_fetches_only_the_text_field() -> None:
+    fake = FakeCluster()
+    _store(fake, RetrievalMode.SPARSE).similarity_search("q", fields=[])
+    assert fake.search_queries()[0].startswith(
+        "SELECT META().id, `text`, SPARSE_VECTOR_DISTANCE("
+    )
+
+
 def test_search_does_not_mutate_fields_argument() -> None:
     fields = ["metadata"]
     _store(FakeCluster(), RetrievalMode.DENSE).similarity_search("q", fields=fields)
