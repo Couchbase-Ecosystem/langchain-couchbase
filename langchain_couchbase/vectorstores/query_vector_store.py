@@ -843,7 +843,7 @@ class CouchbaseQueryVectorStore(BaseCouchbaseVectorStore):
                 Defaults to None.
             index_trainlist (Optional[int]): Number of training samples to use for the index.
                 Defaults to None.
-            train_list_wait (bool): Create the index even if the collection does not have enough documents to train it yet. The server keeps the index pending and builds it in the background once there are enough documents, and this method issues a warning instead of raising. Requires Couchbase Server 8.5 or later. 
+            train_list_wait (bool): Create the index even if the collection does not have enough documents to train it yet. The server keeps the index pending and builds it in the background once there are enough documents, and this method issues a warning instead of raising. Requires Couchbase Server 8.5 or later.
                 Defaults to False.
         """  # noqa: E501
         if not isinstance(index_type, IndexType):
@@ -932,7 +932,7 @@ class CouchbaseQueryVectorStore(BaseCouchbaseVectorStore):
             index_trainlist (Optional[int]): Number of training samples to use for the index.
                 Defaults to None.
             train_list_wait (bool): Create the index even if the collection does not have enough documents to train it yet. The server keeps the index pending and builds it in the background once there are enough documents, and this method issues a warning instead of raising.
-            Requires Couchbase Server 8.5 or later. 
+            Requires Couchbase Server 8.5 or later.
                 Defaults to False.
         """  # noqa: E501
         if not isinstance(index_type, IndexType):
