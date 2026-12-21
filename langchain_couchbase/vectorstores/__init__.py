@@ -6,6 +6,7 @@ from langchain_couchbase.vectorstores.query_vector_store import (
 )
 from langchain_couchbase.vectorstores.search_vector_store import (
     CouchbaseSearchVectorStore,
+    RankFusion,
 )
 
 __all__ = [
@@ -13,5 +14,6 @@ __all__ = [
     "CouchbaseQueryVectorStore",
     "DistanceStrategy",
     "IndexType",
+    "RankFusion",
     "RetrievalMode",
 ]
