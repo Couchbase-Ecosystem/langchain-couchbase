@@ -113,6 +113,17 @@ def delete_index(
     cluster.query(query).execute()
 
 
+def has_dense_vector_key(index: dict, field: str) -> bool:
+    """Check the index keys for a dense vector field.
+
+    Server 8.5 reports dense vector keys as "DENSE VECTOR"; 8.0 reports "VECTOR".
+    """
+    return any(
+        key in index["index_key"]
+        for key in (f"`{field}` VECTOR", f"`{field}` DENSE VECTOR")
+    )
+
+
 @pytest.mark.skipif(
     not set_all_env_vars(), reason="Missing Couchbase environment variables"
 )
@@ -488,7 +499,7 @@ class TestCouchbaseQueryVectorStore:
         assert index["using"] == "gsi"
         assert index["with"]["description"] == index_description
         assert index["with"]["dimension"] == 10  # ConsistentFakeEmbeddings default
-        assert f"`{vectorstore._embedding_key}` VECTOR" in index["index_key"]
+        assert has_dense_vector_key(index, vectorstore._embedding_key)
         assert f"`{vectorstore._text_key}`" in index["index_key"]
 
         # Test the index
@@ -548,7 +559,7 @@ class TestCouchbaseQueryVectorStore:
         assert index["using"] == "gsi"
         assert index["with"]["description"] == index_description
         assert index["with"]["dimension"] == 10  # ConsistentFakeEmbeddings default
-        assert f"`{vectorstore._embedding_key}` VECTOR" in index["index_key"]
+        assert has_dense_vector_key(index, vectorstore._embedding_key)
         assert f"`{vectorstore._text_key}`" not in index["index_key"]
 
         # Test the index
@@ -630,7 +641,7 @@ class TestCouchbaseQueryVectorStore:
         assert index["with"]["dimension"] == default_dimension
         assert index["with"]["scan_nprobes"] == nprobes
         assert index["with"]["train_list"] == trainlist
-        assert f"`{vector_field}` VECTOR" in index["index_key"]
+        assert has_dense_vector_key(index, vector_field)
         assert f"`{vectorstore._text_key}`" in index["index_key"]
         assert "(`metadata`.`text`)" in index["index_key"]
 
@@ -710,7 +721,7 @@ class TestCouchbaseQueryVectorStore:
         assert index["with"]["dimension"] == default_dimension
         assert index["with"]["scan_nprobes"] == nprobes
         assert index["with"]["train_list"] == trainlist
-        assert f"`{vector_field}` VECTOR" in index["index_key"]
+        assert has_dense_vector_key(index, vector_field)
         assert f"`{vectorstore._text_key}`" not in index["index_key"]
 
         # Test the index

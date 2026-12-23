@@ -82,6 +82,86 @@ See a `complete query vector store usage example <https://github.com/couchbasela
     **Important**: The vector index must be created **after** adding documents to the vector store.
     This enables efficient vector searches. Use the ``create_index()`` method after adding your documents.
 
+Sparse and Hybrid Search
+^^^^^^^^^^^^^^^^^^^^^^^^
+
+.. Note::
+    Sparse and hybrid search require Couchbase Server 8.5 and above.
+
+The Query vector store can also store sparse vectors (for example SPLADE or BM25-style term weights) and fuse a dense and a sparse search with reciprocal rank fusion. Choose the behaviour with ``retrieval_mode``:
+
+* ``RetrievalMode.DENSE`` (default): dense vectors only.
+* ``RetrievalMode.SPARSE``: sparse vectors only. No dense ``embedding`` is needed.
+* ``RetrievalMode.HYBRID``: dense and sparse vectors, searched together and fused.
+
+Bring your own sparse model by implementing ``SparseEmbeddings``, which returns a ``SparseVector(indices, values)`` per text.
+
+.. code-block:: python
+
+        from langchain_couchbase import SparseEmbeddings, SparseVector
+        from langchain_couchbase.vectorstores import IndexType, RetrievalMode
+
+
+        class MySparseEmbeddings(SparseEmbeddings):
+            def embed_documents(self, texts):
+                return [self.embed_query(text) for text in texts]
+
+            def embed_query(self, text):
+                ...  # call your sparse model here
+
+
+        vectorstore = CouchbaseQueryVectorStore(
+            cluster=cluster,
+            bucket_name=BUCKET_NAME,
+            scope_name=SCOPE_NAME,
+            collection_name=COLLECTION_NAME,
+            embedding=my_embeddings,
+            distance_metric=DistanceStrategy.DOT,
+            retrieval_mode=RetrievalMode.HYBRID,
+            sparse_embedding=MySparseEmbeddings(),
+        )
+
+        vectorstore.add_texts(texts)
+
+        # Create a dense and a sparse index after adding documents
+        vectorstore.create_index(index_type=IndexType.HYPERSCALE, index_description="IVF,SQ8")
+        vectorstore.create_sparse_index(index_type=IndexType.HYPERSCALE)
+
+        docs = vectorstore.similarity_search(
+            "What is Couchbase?",
+            k=4,
+            fetch_k=20,  # candidates from each of the dense and sparse searches (default: k)
+            dense_weight=1.0,
+            sparse_weight=2.0,
+        )
+
+For sparse-only search, use ``RetrievalMode.SPARSE``. It needs no dense ``embedding`` or ``distance_metric``:
+
+.. code-block:: python
+
+        vectorstore = CouchbaseQueryVectorStore(
+            cluster=cluster,
+            bucket_name=BUCKET_NAME,
+            scope_name=SCOPE_NAME,
+            collection_name=COLLECTION_NAME,
+            retrieval_mode=RetrievalMode.SPARSE,
+            sparse_embedding=MySparseEmbeddings(),
+        )
+
+        vectorstore.add_texts(texts)
+        vectorstore.create_sparse_index(index_type=IndexType.HYPERSCALE)
+
+        # Scores are sparse distances (negative dot product): lower is more similar.
+        results = vectorstore.similarity_search_with_score("What is Couchbase?", k=4)
+
+The store writes only the vectors that its retrieval mode needs, so switching an existing collection to another mode means adding the documents again.
+Scores from ``similarity_search_with_score`` are distances (lower is more similar) in DENSE and SPARSE modes, and reciprocal rank fusion scores (higher is more relevant) in HYBRID mode.
+``similarity_search_by_vector`` runs a dense search in DENSE and HYBRID modes, and is not available in SPARSE mode.
+
+To create the indexes before any documents exist, pass ``train_list_wait=True`` to ``create_index`` or ``create_sparse_index`` (Couchbase Server 8.5 and above).
+The server keeps the index pending and builds it in the background once the collection has enough documents to train it; the method issues a warning instead of raising.
+This only works on an empty collection: if the collection already has documents but too few of them have vectors in the indexed field, index creation still fails.
+
 
 Couchbase Search Vector Store
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~

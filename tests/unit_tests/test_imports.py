@@ -6,6 +6,8 @@ EXPECTED_ALL = [
     "CouchbaseChatMessageHistory",
     "CouchbaseSearchVectorStore",
     "CouchbaseQueryVectorStore",
+    "SparseEmbeddings",
+    "SparseVector",
 ]
 
 

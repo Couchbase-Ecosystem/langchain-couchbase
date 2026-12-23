@@ -243,6 +243,9 @@ class CouchbaseSearchVectorStore(BaseCouchbaseVectorStore):
             scoped_index (optional[bool]): specify whether the index is a scoped index.
                 Set to True by default.
         """
+        if not embedding:
+            raise ValueError("Embeddings instance must be provided.")
+
         super().__init__(
             cluster=cluster,
             bucket_name=bucket_name,
@@ -264,6 +267,11 @@ class CouchbaseSearchVectorStore(BaseCouchbaseVectorStore):
             self._check_index_exists()
         except Exception as e:
             raise e
+
+    @property
+    def embeddings(self) -> Embeddings:
+        """Return the query embedding object."""
+        return self._require_embeddings("search")
 
     def _format_metadata(self, row_fields: Dict[str, Any]) -> Dict[str, Any]:
         """Helper method to format the metadata from the Couchbase Search API.
