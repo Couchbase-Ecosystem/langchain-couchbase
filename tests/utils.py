@@ -140,7 +140,9 @@ def fetch_document_expiry_time(
     )
     result = collection.get(document_key, GetOptions(with_expiry=True))
 
-    return result.expiryTime
+    expiry = result.expiryTime
+    assert expiry is not None, f"{document_key} has no expiry"
+    return expiry
 
 
 def get_document_keys(

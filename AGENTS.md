@@ -19,7 +19,7 @@ gotchas for dependency, CI, release, and integration-validation work.
   `--no-default-groups --group ...` explicitly.
 - CI runs with `UV_LOCKED=1` (a stale `uv.lock` fails the job) and
   `UV_NO_SYNC=1` (so `uv run` in the Makefile doesn't re-sync).
-- Supported Python: `>=3.11,<4.0`. CI runs lint/unit/compile jobs on 3.11, 3.12, 3.13, and 3.14.
+- Supported Python: `>=3.11,<4.0`. CI runs lint/unit/compile jobs on 3.11, 3.12, 3.13, 3.14, and 3.15.
 
 ## Dependency policy
 
@@ -27,6 +27,9 @@ gotchas for dependency, CI, release, and integration-validation work.
   so users can stay on any currently supported 4.x SDK. Do not narrow it during
   routine dependency updates. Change it only with an explicit compatibility
   rationale and integration-test evidence at the new lower bound.
+  The one exception is per Python version: on Python 3.15+ the floor is 4.7.0,
+  the first SDK with wheels there (older SDKs only build from source). When a
+  new Python version is added, check which SDK first ships wheels for it.
 - Ranges are explicit PEP 440 (`>=X,<next major`); there is no caret syntax.
 - Routine refresh: `uv lock --upgrade` (stays inside the declared ranges), then
   `uv tree --outdated --depth 1 --all-groups` to find range-blocked bumps.

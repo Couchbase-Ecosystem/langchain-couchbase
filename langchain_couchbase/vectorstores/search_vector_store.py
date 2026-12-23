@@ -815,7 +815,7 @@ class CouchbaseSearchVectorStore(BaseCouchbaseVectorStore):
 
         return cls(
             embedding=embedding,
-            cluster=cluster,
+            cluster=cast(Cluster, cluster),
             bucket_name=cast(str, bucket_name),
             scope_name=cast(str, scope_name),
             collection_name=cast(str, collection_name),
