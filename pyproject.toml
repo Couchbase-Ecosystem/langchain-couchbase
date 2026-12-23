@@ -23,10 +23,11 @@ classifiers = [
 ]
 dependencies = [
     "langchain-core>=1.0.7,<2.0.0",
-    # Intentionally broad: see "Dependency policy" in AGENTS.md. 4.7.0 is the
-    # first SDK with wheels for Python 3.15 (abi3, cp311+); older SDKs only
-    # build from source there.
-    "couchbase>=4.4.0,<5.0.0; python_version < '3.15'",
+    # Intentionally broad: see "Dependency policy" in AGENTS.md. On newer
+    # Pythons the floor is the first SDK with wheels for them (4.6.0 for 3.14,
+    # 4.7.0 for 3.15); older SDKs only build from source there.
+    "couchbase>=4.4.0,<5.0.0; python_version < '3.14'",
+    "couchbase>=4.6.0,<5.0.0; python_version == '3.14'",
     "couchbase>=4.7.0,<5.0.0; python_version >= '3.15'",
     "langchain-classic>=1.0.0,<2.0.0",
     "reo-census>=0.2.0,<0.3.0",
