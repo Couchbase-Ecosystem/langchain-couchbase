@@ -1,6 +1,8 @@
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional, Tuple, Type, cast
+import warnings
+from enum import Enum
+from typing import Any, Dict, List, Optional, Tuple, Type, Union, cast
 
 import couchbase.search as search
 from couchbase.cluster import Cluster
@@ -11,6 +13,28 @@ from langchain_core.documents import Document
 from langchain_core.embeddings import Embeddings
 
 from langchain_couchbase.vectorstores.base_vector_store import BaseCouchbaseVectorStore
+
+
+class RankFusion(str, Enum):
+    """How the Search vector store fuses the text and vector results.
+
+    Pass a value as ``rank_fusion`` to the search methods, together with a text
+    query in ``search_options["query"]``. Both strategies require Couchbase
+    Server 8.5 or later.
+
+    * ``RRF``: reciprocal rank fusion. Each result list adds
+      ``boost / (rank_constant + rank)`` for every document it contains, so only
+      the ranks count.
+    * ``RSF``: relative score fusion. Each result list rescales its scores to the
+      range 0 to 1 with min-max normalization, and adds ``boost * score``.
+    """
+
+    RRF = "rrf"
+    RSF = "rsf"
+
+
+def _is_positive_int(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and value > 0
 
 
 class CouchbaseSearchVectorStore(BaseCouchbaseVectorStore):
@@ -135,6 +159,19 @@ class CouchbaseSearchVectorStore(BaseCouchbaseVectorStore):
         .. code-block:: python
 
             * thud [{'bar': 'baz'}]
+
+    Hybrid Search with rank fusion (Couchbase Server 8.5+):
+        .. code-block:: python
+
+            from langchain_couchbase.vectorstores import RankFusion
+
+            results = vector_store.similarity_search_with_score(
+                query="thud",
+                k=1,
+                search_options={"query": {"field": "text", "match": "thud"}},
+                rank_fusion=RankFusion.RRF,
+                fetch_k=20,
+            )
 
     Search with score:
         .. code-block:: python
@@ -293,6 +330,72 @@ class CouchbaseSearchVectorStore(BaseCouchbaseVectorStore):
 
         return metadata
 
+    @staticmethod
+    def _apply_rank_fusion(
+        k: int,
+        search_options: Optional[Dict[str, Any]],
+        rank_fusion: Optional[Union[RankFusion, str]],
+        rank_constant: Optional[int],
+        fetch_k: Optional[int],
+    ) -> Tuple[Dict[str, Any], int]:
+        """Add the rank fusion settings to a copy of ``search_options``.
+
+        Returns the raw search options to send and the number of candidates for
+        the vector query. The caller's ``search_options`` is not modified.
+        """
+        raw_options = dict(search_options or {})
+
+        fusion: Optional[RankFusion] = None
+        if rank_fusion is not None:
+            try:
+                fusion = RankFusion(rank_fusion)
+            except ValueError:
+                raise ValueError(
+                    f"Unknown rank_fusion {rank_fusion!r}. "
+                    "Use 'rrf' (RankFusion.RRF) or 'rsf' (RankFusion.RSF)."
+                ) from None
+
+        if rank_constant is not None:
+            if fusion is not RankFusion.RRF:
+                raise ValueError("'rank_constant' requires rank_fusion='rrf'.")
+            if not _is_positive_int(rank_constant):
+                raise ValueError(
+                    "'rank_constant' must be a positive integer, "
+                    f"got {rank_constant!r}."
+                )
+
+        if fusion is None:
+            return raw_options, k
+
+        if fetch_k is not None and not _is_positive_int(fetch_k):
+            raise ValueError(f"'fetch_k' must be a positive integer, got {fetch_k!r}.")
+
+        conflicting_keys = [key for key in ("score", "params") if key in raw_options]
+        if conflicting_keys:
+            raise ValueError(
+                f"search_options sets {', '.join(map(repr, conflicting_keys))}, "
+                "which rank_fusion also sets. Remove them, or drop rank_fusion "
+                "and send the fusion settings yourself."
+            )
+
+        if not raw_options.get("query"):
+            warnings.warn(
+                "rank_fusion needs a text query in search_options['query'] to fuse "
+                "with the vector search. Running a vector search without rank "
+                "fusion.",
+                UserWarning,
+            )
+            return raw_options, k
+
+        # The window must be at least the number of results returned.
+        window_size = max(fetch_k or k, k)
+        params: Dict[str, Any] = {"score_window_size": window_size}
+        if rank_constant is not None:
+            params["score_rank_constant"] = rank_constant
+        raw_options["score"] = fusion.value
+        raw_options["params"] = params
+        return raw_options, window_size
+
     def similarity_search(
         self,
         query: str,
@@ -339,6 +442,20 @@ class CouchbaseSearchVectorStore(BaseCouchbaseVectorStore):
             fields (Optional[List[str]]): Optional list of fields to include in the
                 metadata of results. Note that these need to be stored in the index.
                 If nothing is specified, defaults to all the fields stored in the index.
+            rank_fusion (Optional[Union[RankFusion, str]]): Fuse the text query in
+                ``search_options["query"]`` with the vector search, by rank
+                (``"rrf"``) or by normalized score (``"rsf"``). Requires Couchbase
+                Server 8.5 or later. If ``search_options`` has no text query, a
+                warning is issued and a plain vector search runs. To weight the
+                text results against the vector results (weight 1), set ``boost``
+                in the text query; only the ratio changes the ranking.
+                Defaults to None (no fusion).
+            rank_constant (Optional[int]): ``rank_fusion="rrf"`` only. The constant
+                ``c`` in ``boost / (c + rank)``. Defaults to the server's value, 60.
+            fetch_k (Optional[int]): Rank fusion only. Number of results each list
+                contributes to the fusion: ``max(fetch_k, k)`` is used as both the
+                vector search's candidate count and the fusion window. Without rank
+                fusion it is ignored. Defaults to ``k``.
 
         Returns:
             List of Documents most similar to the query.
@@ -347,6 +464,7 @@ class CouchbaseSearchVectorStore(BaseCouchbaseVectorStore):
             - Use ``search_options`` for hybrid search combining vector similarity with other supported search queries
             - Use ``filter`` for efficient pre-search filtering, especially with large datasets
             - Both parameters can be used together for complex search scenarios
+            - Add ``rank_fusion`` to fuse the text and vector results by rank or normalized score instead of adding their scores
 
         """  # noqa: E501
         query_embedding = self.embeddings.embed_query(query)
@@ -402,15 +520,33 @@ class CouchbaseSearchVectorStore(BaseCouchbaseVectorStore):
                 metadata of results. Note that these need to be stored in the index.
                     If nothing is specified, defaults to all the fields stored in
                     the index.
-
+            rank_fusion (Optional[Union[RankFusion, str]]): Fuse the text query in
+                ``search_options["query"]`` with the vector search, by rank
+                (``"rrf"``) or by normalized score (``"rsf"``). Requires Couchbase
+                Server 8.5 or later. If ``search_options`` has no text query, a
+                warning is issued and a plain vector search runs. To weight the
+                text results against the vector results (weight 1), set ``boost``
+                in the text query; only the ratio changes the ranking.
+                Defaults to None (no fusion).
+            rank_constant (Optional[int]): ``rank_fusion="rrf"`` only. The constant
+                ``c`` in ``boost / (c + rank)``. Defaults to the server's value, 60.
+            fetch_k (Optional[int]): Rank fusion only. Number of results each list
+                contributes to the fusion: ``max(fetch_k, k)`` is used as both the
+                vector search's candidate count and the fusion window. Without rank
+                fusion it is ignored. Defaults to ``k``.
 
         Returns:
             List of (Document, score) that are the most similar to the query vector.
+
+            With rank fusion, scores are fusion scores: about 0.03 at most for
+            RRF with the default rank constant, and 0 to the sum of the boosts for
+            RSF. They are not comparable with plain vector search scores.
 
         Note:
             - Use ``search_options`` for hybrid search combining vector similarity with other supported search queries
             - Use ``filter`` for efficient pre-search filtering, especially with large datasets
             - Both parameters can be used together for complex search scenarios
+            - Add ``rank_fusion`` to fuse the text and vector results by rank or normalized score instead of adding their scores
         """  # noqa: E501
 
         fields = kwargs.get("fields", ["*"])
@@ -425,10 +561,18 @@ class CouchbaseSearchVectorStore(BaseCouchbaseVectorStore):
         if fields != ["*"] and self._text_key not in fields:
             fields.append(self._text_key)
 
+        search_options, num_candidates = self._apply_rank_fusion(
+            k,
+            search_options,
+            rank_fusion=kwargs.get("rank_fusion"),
+            rank_constant=kwargs.get("rank_constant"),
+            fetch_k=kwargs.get("fetch_k"),
+        )
+
         vector_query = VectorQuery(
             self._embedding_key,
             embedding,
-            num_candidates=k,
+            num_candidates=num_candidates,
             prefilter=filter if filter else None,
         )
 
@@ -528,14 +672,33 @@ class CouchbaseSearchVectorStore(BaseCouchbaseVectorStore):
             fields (Optional[List[str]]): Optional list of fields to include in the
                 metadata of results. Note that these need to be stored in the index.
                 If nothing is specified, defaults to text and metadata fields.
+            rank_fusion (Optional[Union[RankFusion, str]]): Fuse the text query in
+                ``search_options["query"]`` with the vector search, by rank
+                (``"rrf"``) or by normalized score (``"rsf"``). Requires Couchbase
+                Server 8.5 or later. If ``search_options`` has no text query, a
+                warning is issued and a plain vector search runs. To weight the
+                text results against the vector results (weight 1), set ``boost``
+                in the text query; only the ratio changes the ranking.
+                Defaults to None (no fusion).
+            rank_constant (Optional[int]): ``rank_fusion="rrf"`` only. The constant
+                ``c`` in ``boost / (c + rank)``. Defaults to the server's value, 60.
+            fetch_k (Optional[int]): Rank fusion only. Number of results each list
+                contributes to the fusion: ``max(fetch_k, k)`` is used as both the
+                vector search's candidate count and the fusion window. Without rank
+                fusion it is ignored. Defaults to ``k``.
 
         Returns:
             List of (Document, score) that are most similar to the query.
+
+            With rank fusion, scores are fusion scores: about 0.03 at most for
+            RRF with the default rank constant, and 0 to the sum of the boosts for
+            RSF. They are not comparable with plain vector search scores.
 
         Note:
             - Use ``search_options`` for hybrid search combining vector similarity with other supported search queries
             - Use ``filter`` for efficient pre-search filtering, especially with large datasets
             - Both parameters can be used together for complex search scenarios
+            - Add ``rank_fusion`` to fuse the text and vector results by rank or normalized score instead of adding their scores
         """  # noqa: E501
         query_embedding = self.embeddings.embed_query(query)
         docs_with_score = self.similarity_search_with_score_by_vector(
@@ -589,6 +752,20 @@ class CouchbaseSearchVectorStore(BaseCouchbaseVectorStore):
             fields (Optional[List[str]]): Optional list of fields to include in the
                 metadata of results. Note that these need to be stored in the index.
                 If nothing is specified, defaults to document text and metadata fields.
+            rank_fusion (Optional[Union[RankFusion, str]]): Fuse the text query in
+                ``search_options["query"]`` with the vector search, by rank
+                (``"rrf"``) or by normalized score (``"rsf"``). Requires Couchbase
+                Server 8.5 or later. If ``search_options`` has no text query, a
+                warning is issued and a plain vector search runs. To weight the
+                text results against the vector results (weight 1), set ``boost``
+                in the text query; only the ratio changes the ranking.
+                Defaults to None (no fusion).
+            rank_constant (Optional[int]): ``rank_fusion="rrf"`` only. The constant
+                ``c`` in ``boost / (c + rank)``. Defaults to the server's value, 60.
+            fetch_k (Optional[int]): Rank fusion only. Number of results each list
+                contributes to the fusion: ``max(fetch_k, k)`` is used as both the
+                vector search's candidate count and the fusion window. Without rank
+                fusion it is ignored. Defaults to ``k``.
 
         Returns:
             List of Documents most similar to the query.
@@ -597,6 +774,7 @@ class CouchbaseSearchVectorStore(BaseCouchbaseVectorStore):
             - Use ``search_options`` for hybrid search combining vector similarity with other supported search queries
             - Use ``filter`` for efficient pre-search filtering, especially with large datasets
             - Both parameters can be used together for complex search scenarios
+            - Add ``rank_fusion`` to fuse the text and vector results by rank or normalized score instead of adding their scores
         """  # noqa: E501
         docs_with_score = self.similarity_search_with_score_by_vector(
             embedding, k, search_options, filter, **kwargs

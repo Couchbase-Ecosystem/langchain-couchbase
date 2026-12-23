@@ -219,6 +219,36 @@ See a `complete search vector store usage example <https://python.langchain.com/
     query = "What is Couchbase?"
     docs = vector_store.similarity_search(query)
 
+Hybrid Search with Rank Fusion
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+.. Note::
+   Rank fusion requires Couchbase Server 8.5 and above.
+
+By default, a hybrid search adds the text query's score to the vector score. With ``rank_fusion``, the store runs the text query in ``search_options["query"]`` and the vector search as two result lists and fuses them:
+
+* ``RankFusion.RRF`` (``"rrf"``): reciprocal rank fusion. Each list adds ``boost / (rank_constant + rank)`` for every document it contains, so only ranks count. ``rank_constant`` defaults to 60 on the server.
+* ``RankFusion.RSF`` (``"rsf"``): relative score fusion. Each list rescales its scores to 0–1 with min-max normalization, and adds ``boost * score``.
+
+.. code-block:: python
+
+    from langchain_couchbase.vectorstores import RankFusion
+
+    results = vector_store.similarity_search_with_score(
+        "What is Couchbase?",
+        k=5,
+        search_options={"query": {"field": "text", "match": "couchbase"}},
+        rank_fusion=RankFusion.RRF,
+        fetch_k=50,
+    )
+
+``fetch_k`` (default ``k``) sets how many results each list contributes: ``max(fetch_k, k)`` is used as both the vector search's candidate count and the fusion window.
+To weight the text results against the vector results, set ``boost`` in the text query (for example ``{"field": "text", "match": "couchbase", "boost": 2}``); ``boost`` is 1 unless set, the vector results always have weight 1, and only the ratio changes the ranking.
+
+Without a text query in ``search_options``, the store issues a warning and runs a plain vector search.
+Fusion scores are not comparable with plain vector search scores, or between RRF and RSF.
+The server does not allow ``sort`` (other than by descending score), ``search_after`` or ``search_before`` with rank fusion, and facets count only the documents that match the text query.
+
 Cache
 -----
 Use Couchbase as a cache for LLM responses:
