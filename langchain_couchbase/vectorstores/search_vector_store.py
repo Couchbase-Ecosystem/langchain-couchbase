@@ -518,8 +518,8 @@ class CouchbaseSearchVectorStore(BaseCouchbaseVectorStore):
 
             fields (Optional[List[str]]): Optional list of fields to include in the
                 metadata of results. Note that these need to be stored in the index.
-                    If nothing is specified, defaults to all the fields stored in
-                    the index.
+                If nothing is specified, defaults to all the fields stored in
+                the index.
             rank_fusion (Optional[Union[RankFusion, str]]): Fuse the text query in
                 ``search_options["query"]`` with the vector search, by rank
                 (``"rrf"``) or by normalized score (``"rsf"``). Requires Couchbase

@@ -68,7 +68,7 @@ See a [usage example](https://github.com/couchbaselabs/query-vector-search-demo)
 
 #### Sparse and hybrid search
 
-> Note: Sparse and hybrid search require Couchbase Server 8.5 and above.
+> Note: New in 1.3.0. Sparse and hybrid search require Couchbase Server 8.5 and above.
 
 `CouchbaseQueryVectorStore` can also store sparse vectors (for example SPLADE or BM25-style term weights) and fuse a dense and a sparse search with reciprocal rank fusion. Choose the behaviour with `retrieval_mode`:
 
@@ -137,7 +137,7 @@ results = vector_store.similarity_search_with_score("What is Couchbase?", k=4)
 
 The store writes only the vectors that its retrieval mode needs, so switching an existing collection to another mode means adding the documents again. Scores from `similarity_search_with_score` are distances (lower is more similar) in DENSE and SPARSE modes, and reciprocal rank fusion scores (higher is more relevant) in HYBRID mode. `similarity_search_by_vector` runs a dense search in DENSE and HYBRID modes, and is not available in SPARSE mode.
 
-To create the indexes before any documents exist, pass `train_list_wait=True` to `create_index` or `create_sparse_index` (Couchbase Server 8.5 and above). The server keeps the index pending and builds it in the background once the collection has enough documents to train it; the method issues a warning instead of raising. This only works on an empty collection: if the collection already has documents but too few of them have vectors in the indexed field, index creation still fails.
+To create the indexes before any documents exist, pass `train_list_wait=True` to `create_index` or `create_sparse_index` (Couchbase Server 8.5 and above; new in 1.3.0). The server keeps the index pending and builds it in the background once the collection has enough documents to train it; the method issues a warning instead of raising. This only works on an empty collection: if the collection already has documents but too few of them have vectors in the indexed field, index creation still fails.
 
 
 ### CouchbaseSearchVectorStore
@@ -192,7 +192,7 @@ See a [usage example](https://github.com/couchbase-examples/hybrid-search-demo)
 
 #### Hybrid search with rank fusion
 
-> Note: Rank fusion requires Couchbase Server 8.5 and above.
+> Note: New in 1.3.0. Rank fusion requires Couchbase Server 8.5 and above.
 
 By default, a hybrid search adds the text query's score to the vector score. With `rank_fusion`, the store runs the text query in `search_options["query"]` and the vector search as two result lists and fuses them:
 
