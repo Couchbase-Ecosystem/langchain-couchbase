@@ -35,6 +35,8 @@ except Exception:
 
 extensions = [
     "sphinx.ext.autodoc",
+    # The docstrings use Google style (Args:/Returns:); napoleon renders them.
+    "sphinx.ext.napoleon",
     "sphinx.ext.viewcode",
     "sphinx.ext.githubpages",
 ]
@@ -53,4 +55,3 @@ html_context = {
     "gtm_id": "GTM-MVPNN2",
 }
 
-html_static_path = ["_static"]

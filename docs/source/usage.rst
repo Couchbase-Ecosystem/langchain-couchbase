@@ -6,7 +6,7 @@ Usage
 ``langchain-couchbase`` is the official Couchbase integration for `LangChain <https://python.langchain.com/>`_.
 
 Vector Stores
-------------
+-------------
 Use Couchbase as a vector store for your documents:
 
 Couchbase Query Vector Store
@@ -85,6 +85,8 @@ See a `complete query vector store usage example <https://github.com/couchbasela
 Sparse and Hybrid Search
 ^^^^^^^^^^^^^^^^^^^^^^^^
 
+.. versionadded:: 1.3.0
+
 .. Note::
     Sparse and hybrid search require Couchbase Server 8.5 and above.
 
@@ -158,7 +160,7 @@ The store writes only the vectors that its retrieval mode needs, so switching an
 Scores from ``similarity_search_with_score`` are distances (lower is more similar) in DENSE and SPARSE modes, and reciprocal rank fusion scores (higher is more relevant) in HYBRID mode.
 ``similarity_search_by_vector`` runs a dense search in DENSE and HYBRID modes, and is not available in SPARSE mode.
 
-To create the indexes before any documents exist, pass ``train_list_wait=True`` to ``create_index`` or ``create_sparse_index`` (Couchbase Server 8.5 and above).
+To create the indexes before any documents exist, pass ``train_list_wait=True`` to ``create_index`` or ``create_sparse_index`` (Couchbase Server 8.5 and above; new in 1.3.0).
 The server keeps the index pending and builds it in the background once the collection has enough documents to train it; the method issues a warning instead of raising.
 This only works on an empty collection: if the collection already has documents but too few of them have vectors in the indexed field, index creation still fails.
 
@@ -221,6 +223,8 @@ See a `complete search vector store usage example <https://python.langchain.com/
 
 Hybrid Search with Rank Fusion
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+.. versionadded:: 1.3.0
 
 .. Note::
    Rank fusion requires Couchbase Server 8.5 and above.

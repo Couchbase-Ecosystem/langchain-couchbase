@@ -24,7 +24,7 @@ Couchbase Query Vector Store
    For guidance on choosing the right index type, see `Choose the Right Vector Index <https://docs.couchbase.com/cloud/vector-index/use-vector-indexes.html>`_.
    
    This vector store is available in Couchbase Server versions 8.0 and above.
-   Sparse and hybrid retrieval (``RetrievalMode.SPARSE`` and ``RetrievalMode.HYBRID``) require Couchbase Server 8.5 and above.
+   Sparse and hybrid retrieval (``RetrievalMode.SPARSE`` and ``RetrievalMode.HYBRID``, new in 1.3.0) require Couchbase Server 8.5 and above.
 
 .. automodule:: langchain_couchbase.vectorstores.query_vector_store
    :members:
@@ -44,24 +44,12 @@ Couchbase Search Vector Store
 
 .. Note::
    This vector store uses Search Vector Indexes (which uses Search Service) to store and search document embeddings. Search Vector Indexes combine a Couchbase Search index with a vector column, allowing hybrid searches that combine vector searches with Full-Text Search (FTS) and geospatial searches. This vector store is available in Couchbase Server versions 7.6 and above.
+   Hybrid search with rank fusion (``rank_fusion``, new in 1.3.0) requires Couchbase Server 8.5 and above.
 
 .. automodule:: langchain_couchbase.vectorstores.search_vector_store
    :members:
    :show-inheritance:
    :undoc-members:
-
-Couchbase Vector Store
-~~~~~~~~~~~~~~~~~~~~~~
-
-.. warning::
-   This class is deprecated since version 0.3.0 and will be removed in version 1.0.0.
-   Use :class:`CouchbaseSearchVectorStore` instead.
-
-.. automodule:: langchain_couchbase.vectorstores.vectorstores
-   :members:
-   :show-inheritance:
-   :undoc-members:
-
 
 Base Vector Store
 ~~~~~~~~~~~~~~~~~
