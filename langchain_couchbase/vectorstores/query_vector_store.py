@@ -291,6 +291,22 @@ class CouchbaseQueryVectorStore(BaseCouchbaseVectorStore):
                 "thud", k=1, fetch_k=20, sparse_weight=2.0
             )
 
+            # Sparse only: no dense embedding or distance_metric needed.
+            sparse_store = CouchbaseQueryVectorStore(
+                cluster=cluster,
+                bucket_name=BUCKET_NAME,
+                scope_name=SCOPE_NAME,
+                collection_name=COLLECTION_NAME,
+                retrieval_mode=RetrievalMode.SPARSE,
+                sparse_embedding=my_sparse_embeddings,
+            )
+            sparse_store.add_documents(documents=documents, ids=ids)
+            sparse_store.create_sparse_index(IndexType.HYPERSCALE)
+
+            # Scores are sparse distances (negative dot product): lower is more
+            # similar.
+            results = sparse_store.similarity_search_with_score("thud", k=1)
+
     Use as Retriever:
         .. code-block:: python
 

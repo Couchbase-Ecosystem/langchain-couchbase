@@ -116,7 +116,26 @@ docs = vector_store.similarity_search(
 )
 ```
 
-The store writes only the vectors that its retrieval mode needs, so switching an existing collection to another mode means adding the documents again. Scores from `similarity_search_with_score` are distances (lower is more similar) in DENSE and SPARSE modes, and reciprocal rank fusion scores (higher is more relevant) in HYBRID mode. `similarity_search_by_vector` always runs a dense search.
+For sparse-only search, use `RetrievalMode.SPARSE`. It needs no dense `embedding` or `distance_metric`:
+
+```python
+vector_store = CouchbaseQueryVectorStore(
+    cluster=cluster,
+    bucket_name=BUCKET_NAME,
+    scope_name=SCOPE_NAME,
+    collection_name=COLLECTION_NAME,
+    retrieval_mode=RetrievalMode.SPARSE,
+    sparse_embedding=MySparseEmbeddings(),
+)
+
+vector_store.add_texts(texts)
+vector_store.create_sparse_index(index_type=IndexType.HYPERSCALE)
+
+# Scores are sparse distances (negative dot product): lower is more similar.
+results = vector_store.similarity_search_with_score("What is Couchbase?", k=4)
+```
+
+The store writes only the vectors that its retrieval mode needs, so switching an existing collection to another mode means adding the documents again. Scores from `similarity_search_with_score` are distances (lower is more similar) in DENSE and SPARSE modes, and reciprocal rank fusion scores (higher is more relevant) in HYBRID mode. `similarity_search_by_vector` runs a dense search in DENSE and HYBRID modes, and is not available in SPARSE mode.
 
 To create the indexes before any documents exist, pass `train_list_wait=True` to `create_index` or `create_sparse_index` (Couchbase Server 8.5 and above). The server keeps the index pending and builds it in the background once the collection has enough documents to train it; the method issues a warning instead of raising. This only works on an empty collection: if the collection already has documents but too few of them have vectors in the indexed field, index creation still fails.
 
