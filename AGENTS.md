@@ -109,6 +109,14 @@ PyPI through trusted publishing (`pypa/gh-action-pypi-publish`), then creates
 the `langchain-couchbase==<version>` tag and GitHub release. The version comes
 from `pyproject.toml` (`uv version --bump patch|minor|major`).
 
+Release candidates go through the same workflow: set e.g. `1.3.0rc1` with
+`uv version --bump minor --bump rc` (later `--bump rc` again for `rc2`, then
+`--bump stable` for `1.3.0`). Alpha, beta, rc and dev versions are published to
+PyPI as pre-releases (pip installs them only with `--pre` or an exact pin) and
+marked as pre-releases on GitHub. An rc's release notes cover changes since the
+most recent tag; the final release's notes cover changes since the last stable
+release.
+
 To try the build and TestPyPI upload without releasing, dispatch `test-release`
 (`_test_release.yml`) from any branch. It uploads the version in
 `pyproject.toml`, or the optional `version` input if given (set for the build

@@ -33,6 +33,7 @@ jobs:
     outputs:
       pkg-name: ${{ steps.check-version.outputs.pkg-name }}
       version: ${{ steps.check-version.outputs.version }}
+      prerelease: ${{ steps.check-version.outputs.prerelease }}
 
     steps:
       - uses: actions/checkout@v7
@@ -76,7 +77,16 @@ jobs:
         working-directory: ${{ inputs.working-directory }}
         run: |
           echo pkg-name="$(uv version | cut -d ' ' -f 1)" >> $GITHUB_OUTPUT
-          echo version="$(uv version --short)" >> $GITHUB_OUTPUT
+          VERSION="$(uv version --short)"
+          echo version="$VERSION" >> $GITHUB_OUTPUT
+          # `uv version --short` prints the normalized PEP 440 version, so an
+          # alpha, beta, rc or dev release always looks like 1.3.0a1, 1.3.0b1,
+          # 1.3.0rc1 or 1.3.0.dev1.
+          if [[ "$VERSION" =~ (a|b|rc)[0-9]+|\.dev[0-9]+ ]]; then
+            echo prerelease=true >> $GITHUB_OUTPUT
+          else
+            echo prerelease=false >> $GITHUB_OUTPUT
+          fi
   release-notes:
     needs:
       - build
@@ -99,15 +109,28 @@ jobs:
         env:
           PKG_NAME: ${{ needs.build.outputs.pkg-name }}
           VERSION: ${{ needs.build.outputs.version }}
+          PRERELEASE: ${{ needs.build.outputs.prerelease }}
         run: |
-          PREV_TAG="$PKG_NAME==${VERSION%.*}.$(( ${VERSION##*.} - 1 ))"; [[ "${VERSION##*.}" -eq 0 ]] && PREV_TAG=""
+          if [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            PREV_TAG="$PKG_NAME==${VERSION%.*}.$(( ${VERSION##*.} - 1 ))"; [[ "${VERSION##*.}" -eq 0 ]] && PREV_TAG=""
 
-          # backup case if releasing e.g. 0.3.0, looks up last release
-          # note if last release (chronologically) was e.g. 0.1.47 it will get 
-          # that instead of the last 0.2 release
-          if [ -z "$PREV_TAG" ]; then
-            REGEX="^$PKG_NAME==\\d+\\.\\d+\\.\\d+\$"
-            echo $REGEX
+            # backup case if releasing e.g. 0.3.0, looks up last stable release
+            # (so a final 1.3.0's notes cover everything since 1.2.x, not
+            # just since 1.3.0rc1).
+            # note if last release (chronologically) was e.g. 0.1.47 it will get
+            # that instead of the last 0.2 release
+            if [ -z "$PREV_TAG" ]; then
+              REGEX="^$PKG_NAME==\\d+\\.\\d+\\.\\d+\$"
+              echo $REGEX
+              PREV_TAG=$(git tag --sort=-creatordate | (grep -P $REGEX || true) | head -1)
+            fi
+          else
+            # Not plain X.Y.Z (e.g. 1.3.0rc1 or 1.3.0.post1): the arithmetic
+            # above doesn't apply. Use the most recent tag of any kind, so
+            # 1.3.0rc1's notes cover changes since 1.2.x and 1.3.0rc2's cover
+            # changes since 1.3.0rc1.
+            echo "Version $VERSION is not plain X.Y.Z (prerelease: $PRERELEASE)"
+            REGEX="^$PKG_NAME=="
             PREV_TAG=$(git tag --sort=-creatordate | (grep -P $REGEX || true) | head -1)
           fi
 
@@ -372,4 +395,6 @@ jobs:
           tag: ${{needs.build.outputs.pkg-name}}==${{ needs.build.outputs.version }}
           body: ${{ needs.release-notes.outputs.release-body }}
           commit: ${{ github.sha }}
+          # Alpha, beta, rc and dev versions are marked as GitHub pre-releases.
+          prerelease: ${{ needs.build.outputs.prerelease == 'true' }}
           makeLatest: ${{ needs.build.outputs.pkg-name == 'langchain-core'}}
