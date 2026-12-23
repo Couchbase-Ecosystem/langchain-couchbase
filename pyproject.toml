@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "langchain-couchbase"
-version = "1.3.0rc1"
+version = "1.3.0"
 description = "An integration package connecting Couchbase and LangChain"
 authors = [
     { name = "Couchbase Developer Experience Team", email = "devadvocates@couchbase.com" },
