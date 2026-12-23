@@ -35,12 +35,15 @@ def test_returns_handles_for_existing_collection() -> None:
     handles = open_collection(cluster, BUCKET, SCOPE, COLLECTION)
 
     cluster.buckets.return_value.get_bucket.assert_called_once_with(BUCKET)
-    bucket = cluster.bucket.return_value
+    # Typed as MagicMock so the `is` checks below don't narrow them to the SDK
+    # classes (the SDK ships type information from 4.7).
+    bucket: MagicMock = cluster.bucket.return_value
+    scope: MagicMock = bucket.scope.return_value
     assert handles.bucket is bucket
-    assert handles.scope is bucket.scope.return_value
-    assert handles.collection is bucket.scope.return_value.collection.return_value
+    assert handles.scope is scope
+    assert handles.collection is scope.collection.return_value
     bucket.scope.assert_called_once_with(SCOPE)
-    bucket.scope.return_value.collection.assert_called_once_with(COLLECTION)
+    scope.collection.assert_called_once_with(COLLECTION)
 
 
 def test_rejects_non_cluster() -> None:

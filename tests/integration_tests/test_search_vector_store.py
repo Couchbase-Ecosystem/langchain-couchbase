@@ -728,7 +728,11 @@ class TestCouchbaseSearchVectorStore:
         pre_filter = {"term": "apple", "field": "metadata.topic"}
 
         with pytest.raises(ValueError, match="Invalid filter"):
-            _ = vectorstore.similarity_search("abc", k=3, filter=pre_filter)
+            _ = vectorstore.similarity_search(
+                "abc",
+                k=3,
+                filter=pre_filter,  # type: ignore[arg-type]
+            )
 
     def test_filter_with_hybrid_search(self, cluster: Any) -> None:
         """Test filter with hybrid search."""
